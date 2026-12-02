@@ -1,4 +1,4 @@
-"""UI-neutral state snapshots shared by the controller and PyQt6 views."""
+"""UI-neutral state snapshots shared by the controller and PySide6 views."""
 
 from __future__ import annotations
 
@@ -23,34 +23,10 @@ class DeviceState:
 
 
 @dataclass(frozen=True, slots=True)
-class GunPlanState:
-    machine_id: int
-    gun_id: int
-    group: str
-    selected: bool
-    stage: str
-    group_id: int | None = None
-    y_upper: int | None = None
-    y_lower: int | None = None
-    angle: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class TaskDetailState:
-    name: str
-    status: str
-    detail: str = ""
-
-
-@dataclass(frozen=True, slots=True)
 class TaskState:
     name: str = "等待任务"
     stage: str = "待机"
     progress: int | None = None
-    active_guns: int = 0
-    total_guns: int = 0
-    gun_plans: tuple[GunPlanState, ...] = ()
-    details: tuple[TaskDetailState, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +36,8 @@ class UiState:
     stopping: bool = False
     chain_position: int = 0
     chain_speed: int = 25
+    chain_speed_mm_s: float | None = None
+    pc_auto_mode: bool | None = None
     chain_status: str = "待机"
     points: Any | None = None
     boxes: Any | None = None
@@ -67,9 +45,6 @@ class UiState:
     task: TaskState = TaskState()
     alarms: tuple[str, ...] = ()
     logs: tuple[LogEvent, ...] = ()
-    matched_id: int | str | None = None
-    workpiece_index: int = 0
-    match_status: str = "waiting"
 
     @classmethod
     def empty(cls, strategy_name: str) -> "UiState":

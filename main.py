@@ -2,39 +2,22 @@ import os
 import sys
 import ctypes
 import multiprocessing
-import tempfile
-from app_bootstrap import prepare_environment
+from model.runtime.app_bootstrap import prepare_environment
 
 
 # 开发调试只需修改这里，然后直接运行 main.py；交付时保持 CONTROL_TYPE = 2。
-CONTROL_TYPE = 1  # 1=TXT显示并联调PLC，2=实时采数与运动，3=只导入TXT画图
+CONTROL_TYPE = 2  # 1=TXT匹配并联调PLC，2=实时采数与型号匹配，3=只导入TXT画图
 DATA_PATH = r"D:\draw_points\ZJYMS"  # TXT文件或目录；仅方式1/3使用
 DATA_NAME = "combined_20260620_110503.txt"  # 目录内的数据集名称，例如 "sample.txt"；None为自动查找
 
 
 def qt_main():
-    from qt_main import main as run_qt
+    from model.runtime.qt_main import main as run_qt
     return run_qt(control_type=CONTROL_TYPE, data_path=DATA_PATH, data_name=DATA_NAME)
-
-
-_linux_lock = None
 
 
 def is_already_running():
     """检查是否已有程序实例在运行"""
-    global _linux_lock
-    if sys.platform.startswith('linux'):
-        import fcntl
-        if _linux_lock is not None:
-            return False
-        lock = open(os.path.join(tempfile.gettempdir(), f'robot-cal-{os.getuid()}.lock'), 'a+')
-        try:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            lock.close()
-            return True
-        _linux_lock = lock
-        return False
     mutex_name = "Global\\MainExeMutex"
 
     try:
@@ -76,11 +59,12 @@ def main():
 
     if is_already_running():
         english = TomlLoader.load(os.path.join(os.getcwd(), "model", "tomls", "ModeConfig.toml")).get("strategy_name") == 3
-        message = "The software is already running. Do not start another instance." if english else "程序已在运行中，请不要启动多个实例"
-        if sys.platform == 'win32':
-            ctypes.windll.user32.MessageBoxW(0, message, "Already Running" if english else "错误提示", 0x10)
-        else:
-            print(message, file=sys.stderr)
+        ctypes.windll.user32.MessageBoxW(
+            0,
+            "The software is already running. Do not start another instance." if english else "程序已在运行中，请不要启动多个实例",
+            "Already Running" if english else "错误提示",
+            0x10  # MB_ICONERROR
+        )
         logger.error("检测到已有实例运行，退出程序")
         sys.exit(1)  # 非零退出码表示异常退出
 
@@ -91,7 +75,7 @@ def launch() -> int:
     multiprocessing.freeze_support()
     prepare_environment()
     if sys.argv[1:] == ["--check-deployment"]:
-        from deployment_check import main as check_deployment
+        from model.runtime.deployment_check import main as check_deployment
         return check_deployment()
     disable_console_interaction()
     if multiprocessing.get_start_method(allow_none=True) is None:

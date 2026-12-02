@@ -1,12 +1,12 @@
 import os
 import sys
+import queue
 import numpy as np
 import multiprocessing
-from typing import Any
-from acquisition_sdk import DataFindBlocks
-from acquisition_sdk import CabinetTypeRecognizer
-from acquisition_sdk._internal.formats.complete_workpiece.BlockDataFormat import BlockData
+from dataclasses import asdict
+from acquisition_sdk import BlockData, CabinetTypeRecognizer, DataFindBlocks
 from model.utils.TomlLoader import TomlLoader
+from model.utils.LidarDirectionUtil import SIDE_DIRECTIONS
 from model.utils.WorkpieceOriginUtil import get_origin_side, transform_points_for_origin
 from model.utils.LoggerUtil import logger
 from model.utils.LoggerUtil import check_and_rotate_log
@@ -14,19 +14,20 @@ from model.utils.ProcessHeartbeat import ProcessHeartbeat
 
 
 class DataProcessingProcess(multiprocessing.Process):
-    def __init__(self, raw_data_queue, machine_data_queue, viz_queue=None, config_dir=None, top_cover_enabled=None, heartbeat=None, heartbeat_interval_s: float = 1.0):
+    def __init__(self, raw_data_queue, result_queue, viz_queue=None, config_dir=None,
+                 heartbeat=None, heartbeat_interval_s: float = 1.0):
         super().__init__()
         self.raw_data_queue = raw_data_queue
-        self.machine_data_queue = machine_data_queue
+        self.result_queue = result_queue
         self.viz_queue = viz_queue
-        self.top_cover_enabled = top_cover_enabled
         self.config_dir = config_dir or (os.getcwd() + "\\model\\tomls")
         self._heartbeat = ProcessHeartbeat(heartbeat, heartbeat_interval_s)
         self.process_config = TomlLoader.load(f"{self.config_dir}\\ProcessConfig.toml")
+        if self.process_config.get("send_data_type") != 2:
+            raise ValueError("柜型匹配需要 ProcessConfig.toml 中的 send_data_type = 2")
         self.read_data_config = TomlLoader.load(f"{self.config_dir}\\ReadDataConfig.toml")
-        self.cabinet_type_recognizer = self._load_cabinet_type_recognizer()
-        self.draw_type = int(self.read_data_config.get("draw_type", 1))
-        self.machine_data_queue.put(0)  # 初始状态
+        self.recognizer = CabinetTypeRecognizer(TomlLoader.load(os.path.join(self.config_dir, "CabinetTypeConfig.toml")))
+        self.sequence = 0
         self.shutdown_flag = False
         # 标准输出重定向
         self.stdout = sys.stdout
@@ -39,94 +40,60 @@ class DataProcessingProcess(multiprocessing.Process):
         if hasattr(self, 'stderr'):
             sys.stderr = self.stderr
         # 初始化数据处理控制器
-        self.data_processor = DataFindBlocks()
+        self.data_processor = DataFindBlocks(self.process_config)
 
         while not self.shutdown_flag:
+            self._heartbeat.touch()
             try:
-                self._heartbeat.touch()
-                # 获取原始数据
-                if not self.raw_data_queue.empty():
-                    raw_data = self.raw_data_queue.get()
-                    logger.info("DataProcessingProcess receive Raw data")
+                raw_data = self.raw_data_queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            try:
+                with self._heartbeat.keep_alive(max_duration_s=60):
                     self._process_data(raw_data)
-                    check_and_rotate_log()
-                else:
-                    self._heartbeat.sleep(0.05)
-
-            except Exception as e:
-                logger.error(f"Data processing error: {str(e)}")
-                self._heartbeat.sleep(0.1)
+                check_and_rotate_log()
+            except queue.Full:
+                logger.error("Cabinet matching result queue is full")
+                self.result_queue.cancel_join_thread()
+                return
+            except Exception:
+                logger.exception("Cabinet matching failed")
 
     def _process_data(self, raw_data):
-        """
-        machine_data_queue数据格式：
-        [方向1 stop_pulse, 方向1 xyz_data, 方向2 stop_pulse, 方向2 xyz_data, ...]
-        """
-        result: dict[str, Any] = {"type": 0}
-        has_top_cover = self._has_top_cover()
-        lidar_status = int(raw_data.get("lidar_status", 0))
-        result["lidar_status"] = lidar_status
-        translate_data_origin = int(raw_data.get("translate_data_origin", 1 if "all_data" in raw_data else 2) or 2)
+        same_origin = int(raw_data.get("translate_data_origin", 1 if "all_data" in raw_data else 2) or 2) == 1
+        if same_origin:
+            origin_dir = 2 if get_origin_side(self.read_data_config) == "right" else 1
+            sources = (("all", origin_dir),)
+        else:
+            sources = ((key, index) for index, key in enumerate(SIDE_DIRECTIONS, start=1))
 
-        directions = {"left", "right"}
-        if translate_data_origin == 1:
-            all_data = raw_data.get("all_data")
-            if self._has_valid_points(all_data):
-                origin_data_dir = 2 if get_origin_side(self.read_data_config) == "right" else 1
-                block_data = self._build_block_data(all_data, lidar_status, data_dir=origin_data_dir, same_origin=True)
-                if isinstance(block_data, BlockData):
-                    result["type"] = self._recognize_cabinet_type(block_data, has_top_cover)
-                    self._push_visualization_data(all_data, block_data)
-                    target_directions = [
-                        direction for direction in sorted(directions)
-                        if f"{direction}_stop_pulse" in raw_data
-                    ]
-                    if not target_directions:
-                        target_directions = sorted(directions)
-
-                    default_stop_pulse = raw_data.get("all_stop_pulse", 0)
-                    for direction in target_directions:
-                        result[direction] = {
-                            "stop_pulse": default_stop_pulse,
-                            "data": block_data,
-                        }
-            if raw_data.get("all_data") is not None:
-                print(f'当前识别柜号：{result["type"]}号柜')
-            self.machine_data_queue.put(result)
-            logger.info(f"Processed same-origin data sent to PLC queue:{result}")
+        clouds = [(key, index, raw_data.get(f"{key}_data")) for key, index in sources]
+        clouds = [(key, index, points) for key, index, points in clouds if self._has_valid_points(points)]
+        if not clouds:
             return
 
-        # 按方向处理
-        recognized_types = []
-        for idx, direction in enumerate(sorted(directions), start=1):
-            stop_pulse = raw_data.get(f"{direction}_stop_pulse", 0)
-            data = raw_data.get(f"{direction}_data")
+        self.sequence += 1
+        lidar_status = int(raw_data.get("lidar_status", 0) or 0)
+        geometry = {}
+        previews = []
+        matches = set()
+        for key, index, points in clouds:
+            blocks = self._build_block_data(points, lidar_status, data_dir=index, same_origin=same_origin)
+            previews.append((points, blocks))
+            if isinstance(blocks, BlockData):
+                geometry[key] = asdict(blocks)
+            matches.add(self.recognizer.recognize(blocks))
 
-            if self._has_valid_points(data):
-                block_data = self._build_block_data(data, lidar_status, data_dir=idx, same_origin=False)
-                if isinstance(block_data, BlockData):
-                    recognized_types.append(self._recognize_cabinet_type(block_data, has_top_cover))
-                    self._push_visualization_data(data, block_data)
-                    result[direction] = {"stop_pulse": stop_pulse, "data": block_data}
-
-        if recognized_types and len(set(recognized_types)) == 1:
-            result["type"] = recognized_types[0]
-
-        # 发送处理结果
-        if raw_data.get("all_data") is not None:
-            print(f'当前识别柜号：{result["type"]}号柜')
-        self.machine_data_queue.put(result)
-        logger.info(f"Processed data sent to PLC queue:{result}")
-
-    def _has_top_cover(self) -> bool:
-        if self.top_cover_enabled is None:
-            return False
-        with self.top_cover_enabled.get_lock():
-            return bool(self.top_cover_enabled.value)
-
-    def _recognize_cabinet_type(self, block_data: BlockData, has_top_cover: bool) -> int:
-        cabinet_type = self.cabinet_type_recognizer.recognize(block_data)
-        return cabinet_type + 6 if has_top_cover and cabinet_type > 0 else cabinet_type
+        identifier = (next(iter(matches)) or None) if len(matches) == 1 else None
+        result = {
+            "sequence": self.sequence,
+            "identifier": identifier,
+            "status": "matched" if identifier is not None else "unmatched",
+            "block_data": geometry or None,
+        }
+        self.result_queue.put(result)
+        for points, blocks in previews:
+            self._push_visualization_data(points, blocks, same_origin, result)
 
     @staticmethod
     def _has_valid_points(data):
@@ -145,13 +112,13 @@ class DataProcessingProcess(multiprocessing.Process):
         self._heartbeat.touch(force=True)
         processed = self.data_processor.start_process(process_points, lidar_status, data_dir=1)
         self._heartbeat.touch(force=True)
-        print(f"processed:{processed}")
+        print(f"data_dir: {data_dir}, processed:{processed}")
         if isinstance(processed, BlockData):
             return processed
         return None
 
-    def _push_visualization_data(self, points, block_data):
-        if self.draw_type != 2 or self.viz_queue is None or not isinstance(block_data, BlockData):
+    def _push_visualization_data(self, points, block_data, same_origin, result=None):
+        if self.viz_queue is None:
             return
 
         points_array = np.asarray(points, dtype=float)
@@ -160,24 +127,24 @@ class DataProcessingProcess(multiprocessing.Process):
         if points_array.shape[1] < 3:
             return
 
-        display_points = transform_points_for_origin(points_array[:, :3], self.read_data_config)
+        display_points = points_array[:, :3]
+        if same_origin:
+            display_points = transform_points_for_origin(
+                display_points,
+                self.read_data_config,
+            )
 
         viz_data = {
             "points": display_points,
             "boxes": block_data,
+            "match_result": result,
         }
 
         try:
-            self.viz_queue.put(viz_data, block=False)
-            logger.info("Processed block visualization data sent to queue")
-        except Exception as e:
-            logger.warning(f"Failed to send processed visualization data: {str(e)}")
-
-    def _load_cabinet_type_recognizer(self):
-        config_path = os.path.join(self.config_dir, "CabinetTypeConfig.toml")
-        try:
-            config = TomlLoader.load(config_path)
-        except (OSError, ValueError) as exc:
-            logger.warning(f"Failed to load cabinet type config, all workpieces use type 0: {exc}")
-            config = {}
-        return CabinetTypeRecognizer(config)
+            self.viz_queue.put_nowait(viz_data)
+        except queue.Full:
+            try:
+                self.viz_queue.get_nowait()
+                self.viz_queue.put_nowait(viz_data)
+            except (queue.Empty, queue.Full):
+                pass

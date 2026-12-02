@@ -1,13 +1,5 @@
-## Agent skills
+# 项目代码规范
 
-### Issue tracker
-
-Track issues and specs as local Markdown files under `.scratch/<feature>/`. Read `docs/agents/issue-tracker.md` before creating or updating tasks.
-
-### Triage labels
-
-Use the five default triage roles in each issue's `Status:` field. Read `docs/agents/triage-labels.md` when assigning a status.
-
-### Domain docs
-
-This is a single-context repository. Before exploring code, read `docs/agents/domain.md` for glossary and ADR consumer rules.
+- 编写或修改 Python 代码前，读取并遵守仓库根目录的 `.flake8`。以该文件中的当前配置为准。
+- 一条语句或表达式能在 `max-line-length` 内写完且满足其他检查规则时，保持单行。保留未涉及代码的原有排版，禁止格式化工具按更短的行长自动拆行。
+- 完成修改后，使用 `python -m flake8 --config=.flake8` 检查修改的 Python 文件。若工具不可用，按配置核对改动行的长度，并在交付时说明未运行完整检查。

@@ -1,4 +1,4 @@
-"""Queue polling shared by the legacy and PyQt control surfaces."""
+"""Queue polling shared by the legacy and PySide6 control surfaces."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from model.telemetry.UiState import LogEvent
 class RuntimeStateCollector:
     """Convert worker queues into a UI-neutral snapshot.
 
-    This object deliberately does not import wx or PyQt.  A view can decide
+    This object deliberately does not import wx or PySide6.  A view can decide
     when and how to render the returned points, boxes, and log messages.
     """
 
@@ -53,8 +53,9 @@ class RuntimeStateCollector:
                 snapshot["points_updated"] = True
                 snapshot["points"] = data["points"]
                 preview_processed = data.get("preview_processed", False)
+                if data.get("match_result") is not None:
+                    snapshot["match_result"] = data["match_result"]
             snapshot["boxes"] = data.get("boxes")
-            snapshot["preview_result"] = data.get("match_result")
         points = snapshot["points"]
         if points is not None and not preview_processed and self._preview_voxel_mm > 0:
             snapshot["points"] = self._point_filter.voxelReductionFilter(points, voxel_size=self._preview_voxel_mm)

@@ -10,16 +10,17 @@ import queue
 import numpy as np
 from datetime import datetime
 from pathlib import Path
-from typing import Dict
+from typing import Dict, cast
 from model.utils.TomlLoader import TomlLoader
-from acquisition_sdk._internal.compat.FrameFifoConfig import get_frame_fifo_step_mm
+from model.utils.FrameFifoConfig import get_frame_fifo_step_mm
 from acquisition_sdk._internal.lidar.LidarCommon import LidarManager
 from acquisition_sdk._internal.dataprocess.DataSplitting import DataSplitting
 from model.utils.LoggerUtil import logger, check_and_rotate_log
 from acquisition_sdk._internal.dataprocess.DataFilter import DataFilter
 from acquisition_sdk._internal.lidar.LidarDirectionState import LidarDirectionState
 from acquisition_sdk._internal.pointcloud.PointCloudSaveBuffer import PointCloudSaveBuffer
-from model.utils.LidarDirectionUtil import filter_active_direction_map
+from model.utils.LidarDirectionUtil import (LIDAR_LIST_COUNT, SPLIT_BOTTOM_DIRECTIONS, filter_active_direction_map,
+                                            get_lidar_filter_bounds, get_point_cloud_directions)
 from model.utils.StrategyUtil import is_complete_workpiece_mode, is_continuous_bidirectional_mode, is_frame_by_frame_mode, validate_strategy_name
 from model.utils.ProcessHeartbeat import ProcessHeartbeat
 from model.utils.UiTelemetry import UiStatusPublisher
@@ -54,6 +55,13 @@ class LidarAcquisitionProcess(multiprocessing.Process):
 
         self.config_dir = config_dir
         self.lidar_config = filter_active_direction_map(lidar_config)
+        self.lidar_slots = {}
+        for lidar_ids in self.lidar_config.values():
+            for lidar_id in lidar_ids:
+                slot = int(lidar_id) - 1
+                if not 0 <= slot < LIDAR_LIST_COUNT or slot in self.lidar_slots.values():
+                    raise ValueError(f"激光 ID {lidar_id} 的 PLC 槽位无效或重复")
+                self.lidar_slots[lidar_id] = slot
         self.strategy_name = validate_strategy_name(strategy_name)
         self.pulse_queue = pulse_queue
         self.viz_queue = viz_queue
@@ -75,6 +83,9 @@ class LidarAcquisitionProcess(multiprocessing.Process):
         self.finish_test = False
         self.shutdown_flag = False
         self.lidar_status = 0
+        self.lidar_occlusion_counts = [0] * LIDAR_LIST_COUNT
+        self._last_published_lidar_feedback = None
+        self._last_published_lidar_generation = None
         self.last_reported_lidar_status = 0
         self.lidar_disconnected = False
         self.plc_disconnected = False
@@ -102,13 +113,10 @@ class LidarAcquisitionProcess(multiprocessing.Process):
         self._buffer_warning = False
 
         # 方向状态
-        self.direction_states: Dict = {}
-        for direction in self.lidar_config.keys():
-            config_to_use = self.read_data_config
-            self.direction_states[direction] = LidarDirectionState(direction, config_to_use)
-
-        # 确定有配置的方向列表（避免重复检查空配置）
-        self.active_directions = list(self.lidar_config.keys())
+        self.active_directions = get_point_cloud_directions(self.lidar_config, self.read_data_config["translate_data_origin"])
+        self.direction_states = {
+            direction: LidarDirectionState(direction, self.read_data_config) for direction in self.active_directions
+        }
         logger.debug(f"Active directions with lidar configuration: {self.active_directions}")
 
         # 策略特定初始化
@@ -131,6 +139,8 @@ class LidarAcquisitionProcess(multiprocessing.Process):
             self.build_side_frame = build_side_frame
             self.cm_accum: Dict = {}
             self.last_sent_fifo = -1
+            self.last_frame_capture = None
+            self._fifo_reverse_fault = False
             # 首启动跳过逻辑（工件在中间检测）
             self.software_first_start = True
             self.start_motion_pulse = None
@@ -284,8 +294,13 @@ class LidarAcquisitionProcess(multiprocessing.Process):
         if self.save_buffer is None:
             raise RuntimeError("Point cloud save buffer is not initialized")
         current_frame_data = np.empty((0, 3))
+        bottom_added = False
         for direction, state in self.direction_states.items():
-            if state.scanning_started and state.last_same_origin_filtered.size > 0 and state.last_diff_origin_filtered.size > 0:
+            split_bottom = direction in SPLIT_BOTTOM_DIRECTIONS
+            required_points = state.last_same_origin_filtered if direction == "down" else state.last_diff_origin_filtered
+            if state.scanning_started and required_points.size > 0 and (
+                split_bottom or state.last_same_origin_filtered.size > 0
+            ):
                 same_origin_frame_data = np.column_stack((
                     state.last_same_origin_filtered[:, :2],
                     np.full(len(state.last_same_origin_filtered), z_value)
@@ -303,8 +318,10 @@ class LidarAcquisitionProcess(multiprocessing.Process):
                 if not is_frame_by_frame_mode(self.strategy_name):
                     self._processing_chunks.setdefault(direction, []).append(direction_frame)
 
-                # 添加到当前帧数据
-                current_frame_data = np.vstack((current_frame_data, same_origin_frame_data)) if current_frame_data.size > 0 else same_origin_frame_data
+                # 两路独立坐标共享同一份统一坐标的底部点云。
+                if same_origin_frame_data.size > 0 and (not split_bottom or not bottom_added):
+                    current_frame_data = np.vstack((current_frame_data, same_origin_frame_data)) if current_frame_data.size > 0 else same_origin_frame_data
+                    bottom_added = bottom_added or split_bottom
         if current_frame_data.size > 0:
             sorted_frame_data = self.data_split.AxisSorting_yx(current_frame_data, self.read_data_config["y_threshold"])
             if isinstance(sorted_frame_data, np.ndarray) and sorted_frame_data.size > 0:
@@ -354,7 +371,11 @@ class LidarAcquisitionProcess(multiprocessing.Process):
 
     def _update_scanning_state_base(self, direction, state):
         """扫描状态更新基础逻辑，返回 (stopped_by_points, stopped_by_max_length)"""
-        current_pulse, current_fifo, current_status = self._update_pulse_data()
+        if is_frame_by_frame_mode(self.strategy_name):
+            # The frame keeps the PLC sample selected before scanning its directions.
+            current_pulse, current_fifo, current_status = self.current_pulse, getattr(self, "current_fifo", 0), self.current_status
+        else:
+            current_pulse, current_fifo, current_status = self._update_pulse_data()
         if direction == "left":
             logger.debug(f"_update_scanning_state_base - current pulse: {current_pulse}, fifo: {current_fifo}, status: {current_status}")
         stopped_by_points = False
@@ -435,6 +456,9 @@ class LidarAcquisitionProcess(multiprocessing.Process):
 
         self.cm_accum.clear()
         self.last_sent_fifo = -1
+        self._fifo_reverse_fault = False
+        fifo = getattr(self, "current_fifo", None)
+        self.last_frame_capture = None if fifo is None else (self.plc_connection_generation, fifo)
         self.software_first_start = True
         self.start_motion_pulse = self.current_pulse if self.current_status == "moving_forward" else None
         self.fbf_skipping_workpiece = False
@@ -507,6 +531,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
     def _update_pulse_data(self):
         """更新脉冲数据 - 只消费队列中的最新值，减少积压处理开销"""
         was_disconnected = self.plc_disconnected
+        previous_generation = self.plc_connection_generation
         if self.save_buffer is not None:
             self.save_buffer.poll_acks()
         now = time.monotonic()
@@ -520,6 +545,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
                 pulse_data = self.pulse_queue.get_nowait()
                 if pulse_data.get("pulse", 0) == -999:
                     self.plc_disconnected = True
+                    self.current_status = "stopped"
                     self.plc_connection_generation = int(
                         pulse_data.get("plc_generation", self.plc_connection_generation) or 0
                     )
@@ -555,9 +581,11 @@ class LidarAcquisitionProcess(multiprocessing.Process):
             if is_frame_by_frame_mode(self.strategy_name) and "lidar_recovery" in latest_pulse_data:
                 self._plc_manages_lidar_recovery = True
                 self._lidar_recovery_request = latest_pulse_data["lidar_recovery"]
+                if latest_pulse_data.get("lidar_occluded"):
+                    self._waiting_for_lidar_recovery = True
 
         # 检测从断连状态恢复
-        if was_disconnected and not self.plc_disconnected:
+        if not self.plc_disconnected and (was_disconnected or self.plc_connection_generation != previous_generation):
             self.plc_reconnected = True
             if is_frame_by_frame_mode(self.strategy_name):
                 self.last_sent_fifo = int(getattr(self, "current_fifo", 0) or 0)
@@ -587,9 +615,11 @@ class LidarAcquisitionProcess(multiprocessing.Process):
 
         self.lidar_status = 0
         direction_data = {}
-        for direction in self.active_directions:
+        filtered_points = (
+            item for source in self.lidar_config for item in self._process_direction(source).items()
+        )
+        for direction, (same_origin_filtered, diff_origin_filtered) in filtered_points:
             state = self.direction_states[direction]
-            same_origin_filtered, diff_origin_filtered = self._process_direction(direction)
 
             # 保存到方向状态
             state.last_same_origin_filtered = same_origin_filtered
@@ -626,6 +656,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
 
         # 更新全局扫描活跃状态
         self.any_scanning_active = any(state.scanning_started for state in self.direction_states.values())
+        self.lidar_status = self._lidar_status_from_counts(self.lidar_status)
         self._handle_lidar_status_transition(self.lidar_status, source="capture")
         if is_frame_by_frame_mode(self.strategy_name) and (
             self.lidar_status != 0 or getattr(self, "_waiting_for_lidar_recovery", False)
@@ -633,18 +664,68 @@ class LidarAcquisitionProcess(multiprocessing.Process):
             self._push_lidar_status_update()
             return
 
+        # 没有新 FIFO 或整件数据时也及时上报变化。
+        if not is_continuous_bidirectional_mode(self.strategy_name):
+            feedback = self._lidar_feedback_packet()
+            if feedback != self._last_published_lidar_feedback:
+                self._push_lidar_status_update()
+
         # 逐帧发送方向数据（FrameByFrame策略在此处调用send_data_to_queue）
         self.strategy.send_direction_data(self, direction_data)
         self.strategy.save_valid_data(self)
         self.strategy.check_scanning_completion(self)
 
-    def _push_lidar_status_update(self, reset_queue: bool = False):
-        """向下游发送最新激光状态。"""
-        self.raw_data_queue.put({
+    def _should_capture_fifo(self, fifo: int) -> bool:
+        """同一连接内每个正向前进的 FIFO 只进入一次采集与保存流程。"""
+        if getattr(self, "_fifo_reverse_fault", False):
+            return False
+        position = (self.plc_connection_generation, fifo)
+        previous = self.last_frame_capture
+        if previous is not None and previous[0] == position[0]:
+            advance = self._get_fifo_step_delta(previous[1], fifo)
+            if advance < -(self.read_data_config.get("fifo_reverse_tolerance", 10) or 10):
+                self._handle_fifo_reverse_fault(fifo, -advance)
+            if advance <= 0:
+                return False
+        self.last_frame_capture = position
+        return True
+
+    def _lidar_status_from_counts(self, status):
+        if status == 0 and max(self.lidar_occlusion_counts) > self.read_data_config["radius_num"]:
+            return 1
+        return int(status)
+
+    def _lidar_feedback_packet(self):
+        return {
             "lidar_status": int(self.lidar_status),
+            "lidar_occlusion_counts": self.lidar_occlusion_counts.copy(),
+        }
+
+    def _push_lidar_status_update(self, reset_queue: bool = False):
+        """向下游发送最新激光设备状态和各台遮挡点数。"""
+        feedback = self._lidar_feedback_packet()
+        generation = int(self.plc_connection_generation)
+        if not reset_queue and feedback == getattr(self, "_last_published_lidar_feedback", None) and generation == self._last_published_lidar_generation:
+            return
+        self.raw_data_queue.put({
+            **feedback,
             "reset_queue": bool(reset_queue),
-            "plc_generation": int(self.plc_connection_generation),
+            "plc_generation": generation,
         })
+        self._last_published_lidar_feedback = feedback
+        self._last_published_lidar_generation = generation
+
+    def _read_lidar_sample(self, lidar, lidar_id):
+        self._heartbeat.touch()
+        data, occlusion_count, scan_failed = lidar.scan()
+        self._heartbeat.touch()
+        # 无有效样本时保留该槽最近一次有效点数，设备故障另行上报。
+        if not scan_failed:
+            self.lidar_occlusion_counts[self.lidar_slots[lidar_id]] = occlusion_count
+        if self.lidar_disconnected:
+            self.lidar_reconnected = True
+        self.lidar_disconnected = False
+        return data, scan_failed
 
     def _poll_lidar_status_if_due(self, force: bool = False):
         """停止状态下周期性轮询激光状态，便于 PLC 及时联锁。"""
@@ -653,17 +734,13 @@ class LidarAcquisitionProcess(multiprocessing.Process):
             return
 
         polled_status = 0
-        for direction in self.active_directions:
-            for lidar_id in self.lidar_config.get(direction, []):
+        for direction, lidar_ids in self.lidar_config.items():
+            for lidar_id in lidar_ids:
                 lidar = self.lidar_manager.get_lidar(lidar_id)
                 try:
-                    self._heartbeat.touch()
-                    _, lidar_status = lidar.scan()
-                    self._heartbeat.touch()
-                    polled_status = max(polled_status, int(lidar_status))
-                    if self.lidar_disconnected:
-                        self.lidar_reconnected = True
-                    self.lidar_disconnected = False
+                    _, scan_failed = self._read_lidar_sample(lidar, lidar_id)
+                    if scan_failed:
+                        polled_status = max(polled_status, 2)
                 except (ConnectionResetError, BrokenPipeError, OSError) as e:
                     logger.error(f"{lidar_id} Lidar poll connection error: {str(e)}")
                     polled_status = 3
@@ -677,19 +754,15 @@ class LidarAcquisitionProcess(multiprocessing.Process):
                         self.lidar_reconnected = True
                         self.lidar_disconnected = False
 
-        self.lidar_status = int(polled_status)
+        self.lidar_status = self._lidar_status_from_counts(polled_status)
         self._handle_lidar_status_transition(self.lidar_status, source="poll")
         self.last_lidar_status_poll_time = now
         self._push_lidar_status_update()
 
     def _process_direction(self, direction: str):
-        """
-        处理指定方向的激光雷达数据
-        Args:
-            direction: 方向标识 ('left', 'right', 'forward', 'reverse' 等)
-        Returns:
-            (same_origin_filtered, diff_origin_filtered) - 两种坐标系的过滤点云
-        """
+        """每个物理方向采集一次，将点云按输出方向滤波。"""
+        outputs = get_point_cloud_directions((direction,), self.read_data_config["translate_data_origin"])
+        combined_bottom = outputs == ["down"]
         same_origin_all_points = []
         diff_origin_all_points = []
 
@@ -697,12 +770,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
         for lidar_id in self.lidar_config[direction]:
             lidar = self.lidar_manager.get_lidar(lidar_id)
             try:
-                self._heartbeat.touch()
-                all_data = lidar.scan()
-                self._heartbeat.touch()
-                if self.lidar_disconnected:
-                    self.lidar_reconnected = True
-                self.lidar_disconnected = False
+                data, scan_failed = self._read_lidar_sample(lidar, lidar_id)
             except (ConnectionResetError, BrokenPipeError, OSError) as e:
                 logger.error(f"{lidar_id} Lidar Connection error: {str(e)}")
                 self.lidar_status = max(self.lidar_status, 3)
@@ -710,28 +778,32 @@ class LidarAcquisitionProcess(multiprocessing.Process):
                 self._publish_ui_status(3, force=True)
                 if self.movement_detected or self.any_scanning_active:
                     self._invalidate_current_workpiece(self._text(f"{direction}方向激光 {lidar_id} 连接断开", f"{direction} lidar {lidar_id} disconnected"))
-                if not self._connect_with_retry(lidar, lidar_id, direction):
-                    return np.empty((0, 3)), np.empty((0, 3))
+                if self._connect_with_retry(lidar, lidar_id, direction):
+                    self.lidar_reconnected = True
+                    self.lidar_disconnected = False
                 # 本周期丢弃残缺采数；重连后的下一周期再发送新的完整请求。
-                self.lidar_reconnected = True
-                self.lidar_disconnected = False
-                return np.empty((0, 3)), np.empty((0, 3))
+                return {output: (np.empty((0, 3)), np.empty((0, 3))) for output in outputs}
 
-            data = all_data[0]
-            self.lidar_status = max(self.lidar_status, int(all_data[1]))
-            if int(all_data[1]) == 2 and (self.movement_detected or self.any_scanning_active):
-                self._invalidate_current_workpiece(self._text(f"{direction}方向激光 {lidar_id} 异常", f"{direction} lidar {lidar_id} reported an error"))
-            if data is not None:
-                same_origin_all_points.extend(data.same_cartesian)
+            if scan_failed:
+                self.lidar_status = max(self.lidar_status, 2)
+                if self.movement_detected or self.any_scanning_active:
+                    self._invalidate_current_workpiece(self._text(f"{direction}方向激光 {lidar_id} 异常", f"{direction} lidar {lidar_id} reported an error"))
+            same_origin_all_points.extend(data.same_cartesian)
+            if not combined_bottom:
                 diff_origin_all_points.extend(data.diff_cartesian)
 
         # 过滤并处理点云数据
-        if same_origin_all_points and diff_origin_all_points:
+        if same_origin_all_points and (combined_bottom or diff_origin_all_points):
             same_origin_filtered = self._process_lidar_data(True, same_origin_all_points, direction)
-            diff_origin_filtered = self._process_lidar_data(False, diff_origin_all_points, direction)
-            return same_origin_filtered, diff_origin_filtered
+            if combined_bottom:
+                return {direction: (same_origin_filtered, np.empty((0, 3)))}
+            diff_origin_points = np.asarray(diff_origin_all_points)
+            return {
+                output: (same_origin_filtered, self._process_lidar_data(False, diff_origin_points, output))
+                for output in outputs
+            }
 
-        return np.empty((0, 3)), np.empty((0, 3))
+        return {output: (np.empty((0, 3)), np.empty((0, 3))) for output in outputs}
 
     def _process_lidar_data(self, same_origin_type: bool, data, direction: str) -> np.ndarray:
         """处理激光雷达原始数据"""
@@ -740,16 +812,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
 
         config = self.read_data_config
 
-        if same_origin_type:
-            x_min = config["combined_x_min"]
-            x_max = config["combined_x_max"]
-            y_min = config["combined_y_min"]
-            y_max = config["combined_y_max"]
-        else:
-            x_min = config[f"{direction}_x_min"]
-            x_max = config[f"{direction}_x_max"]
-            y_min = config[f"{direction}_y_min"]
-            y_max = config[f"{direction}_y_max"]
+        x_min, x_max, y_min, y_max = get_lidar_filter_bounds(config, "combined" if same_origin_type else direction)
 
         passthrough_filtered = self.data_filter.PassThroughFilter(data, x_min, x_max, y_min, y_max)
 
@@ -824,7 +887,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
             return
 
         anchor = anchors[0]
-        anchor_pulse = anchor.stop_pulse
+        anchor_pulse = cast(int, anchor.stop_pulse)
         current_pulse = self.current_pulse
 
         for direction, state in self.direction_states.items():
@@ -859,16 +922,6 @@ class LidarAcquisitionProcess(multiprocessing.Process):
     def send_data_to_queue(self, direction_data: dict):
         """累积式发送数据"""
         cur = int(self.current_fifo)
-        if cur not in self.cm_accum:
-            self.cm_accum[cur] = {}
-        for dname, darr in direction_data.items():
-            # 确保检查数据是否为numpy数组
-            is_empty = (darr is None) or (isinstance(darr, np.ndarray) and darr.size == 0) or (isinstance(darr, list) and len(darr) == 0)
-            if is_empty:
-                self.cm_accum[cur].setdefault(dname, [])
-            else:
-                self.cm_accum[cur].setdefault(dname, []).append(darr)
-
         # 首次初始化：以首次接收到的FIFO值作为起点，而不是认为有缺帧
         if self.last_sent_fifo == -1:
             self.last_sent_fifo = (cur - 1) % (self.max_fifo + 1)
@@ -901,7 +954,11 @@ class LidarAcquisitionProcess(multiprocessing.Process):
                 f"repeat current frame {fifo_delta} times to fill missing FIFOs"
             )
 
-        self._send_single_fifo(cur, cur, repeat_count=repeat_count)
+        self.cm_accum[cur] = {direction: [points] for direction, points in direction_data.items() if points is not None and len(points)}
+        try:
+            self._send_single_fifo(cur, cur, repeat_count=repeat_count)
+        finally:
+            self.cm_accum.pop(cur, None)
         self.last_sent_fifo = cur
 
     def _get_fifo_step_delta(self, last_fifo: int, current_fifo: int) -> int:
@@ -925,6 +982,9 @@ class LidarAcquisitionProcess(multiprocessing.Process):
 
     def _handle_fifo_reverse_fault(self, cur: int, backward_step: int):
         """FIFO 反向超阈值异常处理：清空数据并触发设备回安全位。"""
+        if getattr(self, "_fifo_reverse_fault", False):
+            return
+        self._fifo_reverse_fault = True
         logger.error(
             f"FIFO reverse overflow detected: last_sent={self.last_sent_fifo}, cur={cur}, "
             f"backward_step={backward_step} (>{self.read_data_config.get('fifo_reverse_tolerance', 10) or 10}), clear all data and force safe return"
@@ -933,6 +993,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
         self.cm_accum.clear()
         # 标记激光异常，让 PLC 端进入 force_disable_all 分支并执行回原点/安全位
         self.lidar_status = 2
+        self._handle_lidar_status_transition(2, source="fifo_reverse")
         self._invalidate_current_workpiece(f"FIFO后退超阈值({backward_step})")
 
     def _send_single_fifo(self, fifo_key, real_fifo_key, repeat_count: int = 1):
@@ -948,7 +1009,7 @@ class LidarAcquisitionProcess(multiprocessing.Process):
             "repeat_count": repeat_count,
             # 首启判断完成后，PLC 才能用本轮帧解除回位保护。
             "lidar_recovery_epoch": 0 if getattr(self, "software_first_start", False) else getattr(self, "lidar_recovery_epoch", 0),
-            "lidar_status": int(self.lidar_status),
+            **self._lidar_feedback_packet(),
             "plc_generation": int(self.plc_connection_generation),
         }
         for direction in self.active_directions:

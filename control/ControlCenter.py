@@ -2,17 +2,18 @@
 
 The runtime object owns hardware processes.  This class owns the small,
 deterministic state machine that a UI needs: start/stop commands, periodic
-status collection, and a snapshot consumable by either wx or PyQt.
+status collection, and a snapshot consumable by either wx or PySide6.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from queue import Empty, SimpleQueue
+from queue import Empty
 from typing import Any, Protocol
 
 from model.telemetry.UiState import LogEvent, UiState, TaskState
 from model.runtime.ShutdownCoordinator import ShutdownCoordinator
+from model.utils.QueueUtil import QueueLimits
 
 
 class RuntimePort(Protocol):
@@ -32,15 +33,13 @@ class ControlCenter:
         strategy_name: str,
         chain_speed: int = 25,
         save_chain_speed: Callable[[int], None] | None = None,
-        send_control: Callable[[dict[str, int]], None] | None = None,
         async_stop: bool = False,
     ):
         self._runtime = runtime
         self._save_chain_speed = save_chain_speed
-        self._send_control = send_control
         self._async_stop = async_stop
-        self._stop_results = SimpleQueue()
-        self._match_results = SimpleQueue()
+        limits = getattr(runtime, "queue_limits", None) or QueueLimits({})
+        self._stop_results = limits.create("stop_results", local=True)
         self._startup_failed = False
         self._local_alarms: tuple[str, ...] = ()
         self._shutdown = ShutdownCoordinator(self._runtime.stop_pipeline, self._stop_results.put) if async_stop else None
@@ -66,10 +65,6 @@ class ControlCenter:
     @property
     def preview_mode(self) -> bool:
         return self.control_type == 3
-
-    @property
-    def control_queue(self):
-        return getattr(self._runtime, "control_queue", None)
 
     def is_password_required(self) -> bool:
         checker = getattr(self._runtime, "is_password_required", None)
@@ -118,7 +113,8 @@ class ControlCenter:
         self._local_alarms = tuple(dict.fromkeys(self._local_alarms + tuple(map(str, errors))))
         status = "停止失败" if live_workers else ("启动失败" if self._startup_failed else ("停止完成" if not errors else "停止完成（有告警）"))
         self._state = self._replace_state(stopping=live_workers, chain_status=status, alarms=tuple(dict.fromkeys(self._state.alarms + self._local_alarms)))
-        # Keep the last complete workpiece visible until the next result or window close.
+        if not live_workers:
+            self._state = self._replace_state(points=None, boxes=None, task=TaskState())
         for error in errors:
             self._state = self._state.with_log(LogEvent(level="ERROR", message=str(error), source="shutdown"))
 
@@ -133,10 +129,8 @@ class ControlCenter:
         if self.stopping:
             return
         data = self._runtime.poll() or {}
-        allowed = {"chain_position", "chain_status", "chain_speed", "points", "boxes", "devices", "task", "alarms",
-                   "matched_id", "workpiece_index", "match_status"}
-        for result in data.get("results", ()):
-            self._match_results.put(result)
+        allowed = {"chain_position", "chain_status", "chain_speed", "chain_speed_mm_s", "pc_auto_mode",
+                   "points", "boxes", "devices", "task", "alarms"}
         changes = {key: value for key, value in data.items() if key in allowed}
         if "updated" in data:
             if not data["updated"]:
@@ -159,14 +153,6 @@ class ControlCenter:
     def build_ui_state(self) -> UiState:
         return self._state
 
-    def take_results(self) -> list[dict]:
-        results = []
-        while True:
-            try:
-                results.append(self._match_results.get_nowait())
-            except Empty:
-                return results
-
     def record_ui_event(self, event: LogEvent) -> None:
         self._state = self._state.with_log(event)
 
@@ -177,8 +163,6 @@ class ControlCenter:
         if self._save_chain_speed is not None:
             self._save_chain_speed(speed)
         self._state = self._replace_state(chain_speed=speed)
-        if self.running and self._send_control is not None:
-            self._send_control({"lidar_scan_speed": speed})
 
     def _replace_state(self, **changes: Any) -> UiState:
         return UiState(**{field: changes.get(field, getattr(self._state, field)) for field in UiState.__dataclass_fields__})

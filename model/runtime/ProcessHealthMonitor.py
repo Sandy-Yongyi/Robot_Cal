@@ -1,4 +1,4 @@
-"""Pure process-health checks used by both wx and PyQt control surfaces."""
+"""Pure process-health checks used by both wx and PySide6 control surfaces."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ class ProcessFault:
 
 
 class ProcessHealthMonitor:
-    def __init__(self, unresponsive_timeout_s: float):
+    def __init__(self, unresponsive_timeout_s: int):
         if unresponsive_timeout_s <= 0:
             raise ValueError("unresponsive_timeout_s must be positive")
-        self._unresponsive_timeout_s = float(unresponsive_timeout_s)
+        self._unresponsive_timeout_s = int(unresponsive_timeout_s)
 
     def check(
         self,

@@ -1,13 +1,13 @@
 """Thread-safe Qt polling bridge for an existing control controller."""
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from model.telemetry.UiState import UiState
 
 
 class QtUiBridge(QObject):
-    state_changed = pyqtSignal(object)
-    error_raised = pyqtSignal(str, str)
+    state_changed = Signal(object)
+    error_raised = Signal(str, str)
 
     def __init__(self, controller, parent=None):
         super().__init__(parent)
@@ -15,7 +15,7 @@ class QtUiBridge(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.poll_once)
 
-    def start(self, interval_ms: int = 100) -> None:
+    def start(self, interval_ms: int = 1000) -> None:
         self._timer.start(interval_ms)
 
     def stop(self) -> None:
