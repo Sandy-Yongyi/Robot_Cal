@@ -69,6 +69,7 @@ class IndustrialMainWindow(QMainWindow):
         self.navigation.setFixedWidth(ui_px(190))
         for label in self.ROUTE_LABELS:
             self.navigation.addItem(QListWidgetItem(label))
+        self.navigation.item(1).setHidden(True)
         self.navigation.currentRowChanged.connect(self._change_page)
         content.addWidget(self.navigation)
 

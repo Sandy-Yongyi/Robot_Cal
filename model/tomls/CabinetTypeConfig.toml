@@ -1,14 +1,7 @@
-# 柜体型号识别配置，单位均为 mm。
-# 匹配规则：
-# 1. outside_bounds_mm 使用外框原始绝对坐标：[x_min, x_max, y_min, y_max, z_min, z_max]
-# 2. inside_bounds_mm 使用内部分区原始绝对坐标：
-#    [in_x_min, in_x_max,
-#     in_y_min, in_y_max,
-#     in_z_min, in_z_max]
-# 3. 内部分区会按空间位置排序后一一比对，不再允许无序尺寸匹配。
-# 4. x/y/z 使用独立精度，不再共用一个 tolerance_mm。
-# 5. jig_bounds_mm 记录挂具 [y_min, y_max, z_min, z_max]，当前识别器不参与匹配。
-# 6. reference_source 为基准数据文件；坐标已按 ReadDataConfig 的原点配置转换。
+# 柜体型号识别配置，单位 mm。
+# 边界顺序为 [x_min, x_max, y_min, y_max, z_min, z_max]。
+# 调试序号按采集时间排序，reference_source 指向对应的合并点云。
+# 内框为空表示当前算法没有提取到内部分区。
 
 [matching]
 tolerance_x_mm = 300
@@ -18,61 +11,64 @@ tolerance_z_mm = 120
 [[cabinet_types]]
 type = 1
 enabled = true
-outside_bounds_mm = [1822, 2541, 1359, 2987, 0, 1648]
-inside_bounds_mm = [[1827, 2541, 1943, 2392, 730, 1280]]
-jig_bounds_mm = [[2987, 3200, 0, 100], [2987, 3200, 1340, 1460], [2987, 3200, 1540, 1620]]
-reference_source = "combined_20261104_104536_567831_57632_2.txt"
+outside_bounds_mm = [1151.0, 1967.0, 1549.0, 2444.0, 0.0, 1978.0]
+inside_bounds_mm = []
+reference_source = "combined_20261202_161629.txt"
 
 [[cabinet_types]]
 type = 2
 enabled = true
-outside_bounds_mm = [1850, 2524, 1178, 2693, 0, 1628]
-inside_bounds_mm = [[1852, 2525, 1658, 2164, 370, 930]]
-jig_bounds_mm = [[2693, 3200, 30, 120], [2693, 3200, 130, 370]]
-reference_source = "combined_20261104_104951_338138_57632_3.txt"
+outside_bounds_mm = [1478.0, 2286.0, 1680.0, 2684.0, 0.0, 705.0]
+inside_bounds_mm = [[1479.0, 1766.0, 1841.0, 2579.0, 60.0, 590.0]]
+reference_source = "combined_20261202_163937.txt"
 
 [[cabinet_types]]
 type = 3
-enabled = false
-outside_bounds_mm = [687, 1363, 1590, 2670, 0, 2783]
-inside_bounds_mm = [
-  [765, 1229, 1790, 2549, 80, 520],
-  [714, 1266, 1790, 2059, 670, 1870],
-  [714, 1250, 1790, 2549, 2000, 2670],
-]
+enabled = true
+outside_bounds_mm = [1692.0, 2082.0, 2210.0, 2680.0, 0.0, 1411.0]
+inside_bounds_mm = [[1725.0, 1926.0, 2371.0, 2558.0, 90.0, 1230.0]]
+reference_source = "combined_20261202_164214.txt"
 
 [[cabinet_types]]
 type = 4
+# 算法提取的内框 y_min > y_max，暂禁用，待调试内框提取。
 enabled = false
-outside_bounds_mm = [697, 1343, 1590, 2665, 0, 2790]
-inside_bounds_mm = [
-  [719, 1262, 1770, 2529, 120, 790],
-  [714, 1269, 1770, 2049, 920, 2090],
-  [742, 1214, 1770, 2529, 2230, 2690],
-]
+outside_bounds_mm = [1643.0, 2090.0, 1659.0, 2304.0, 0.0, 887.0]
+inside_bounds_mm = [[1657.0, 1945.0, 2221.0, 2210.0, 90.0, 530.0]]
+reference_source = "combined_20261202_164606.txt"
 
 [[cabinet_types]]
 type = 5
+# 算法提取的内框 y_min > y_max，暂禁用，待调试内框提取。
 enabled = false
-outside_bounds_mm = [684, 1345, 1580, 2660, 0, 3444]
-inside_bounds_mm = [
-  [702, 1244, 1780, 2539, 170, 840],
-  [713, 1252, 1780, 2539, 1000, 1440],
-  [704, 1262, 1780, 2059, 1590, 2760],
-  [729, 1205, 1780, 2539, 2910, 3350],
-]
+outside_bounds_mm = [1660.0, 2111.0, 1680.0, 2320.0, 0.0, 888.0]
+inside_bounds_mm = [[1676.0, 1965.0, 2240.0, 2220.0, 90.0, 500.0]]
+reference_source = "combined_20261202_164735.txt"
 
 [[cabinet_types]]
 type = 6
-enabled = false
-outside_bounds_mm = [684, 1357, 1579, 2673, 0, 3461]
-inside_bounds_mm = [
-  [734, 1222, 1790, 2549, 130, 580],
-  [714, 1254, 1790, 2069, 740, 1930],
-  [712, 1249, 1790, 2549, 2090, 2530],
-  [704, 1252, 1790, 2549, 2690, 3350],
-]
+enabled = true
+outside_bounds_mm = [1638.0, 2018.0, 1488.0, 2034.0, 0.0, 543.0]
+inside_bounds_mm = []
+reference_source = "combined_20261202_164830.txt"
 
 [[cabinet_types]]
 type = 7
-enabled = false
+enabled = true
+outside_bounds_mm = [1652.0, 2025.0, 1879.0, 2412.0, 0.0, 534.0]
+inside_bounds_mm = []
+reference_source = "combined_20261202_164927.txt"
+
+[[cabinet_types]]
+type = 8
+enabled = true
+outside_bounds_mm = [1773.0, 2037.0, 1474.0, 3200.0, 0.0, 609.0]
+inside_bounds_mm = []
+reference_source = "combined_20261202_165040.txt"
+
+[[cabinet_types]]
+type = 9
+enabled = true
+outside_bounds_mm = [1766.0, 2033.0, 1471.0, 3200.0, 0.0, 593.0]
+inside_bounds_mm = []
+reference_source = "combined_20261202_165142.txt"

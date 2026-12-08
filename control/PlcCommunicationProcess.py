@@ -98,6 +98,12 @@ class PlcCommunicationProcess(multiprocessing.Process):
                 self.plc_data = self.plc.scan(self.connection_type)
                 self.plc_data.ChainCountCM = self._pulse_to_chaincountcm(self.plc_data.ChainPulse)
                 self._update_chain_status(self.plc_data.ChainCountCM, self.plc_data.ChainPulse)
+            data = self.plc_data
+            logger.debug(
+                "[PlcTrace] received pulse=%s fifo=%s speed=%s motion=%s plc_status=%s operate=%s generation=%s simulated=%s",
+                data.ChainPulse, data.ChainCountCM, data.ChainSpeed, self.chain_motion_status,
+                getattr(data, "Status", None), getattr(data, "Operate", None), self.plc_connection_generation, self.simulation_mode,
+            )
             self._publish_ui_status(connected=True)
             return True
         except OSError as exc:

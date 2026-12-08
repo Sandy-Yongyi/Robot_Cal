@@ -297,6 +297,12 @@ class PipelineRuntime:
                     self.latest_result = self.result_queue.get_nowait()
                 except queue.Empty:
                     break
+        status_queue = getattr(self.lidar_acquisition, "lidar_status_queue", None)
+        if status_queue is not None:
+            try:
+                self._ui_feedback["lidar"] = status_queue.get_nowait()
+            except queue.Empty:
+                pass
         for _ in range(32):
             try:
                 message = self.ui_status_queue.get_nowait()
