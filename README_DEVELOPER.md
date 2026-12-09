@@ -2,7 +2,7 @@
 
 源代码运行方式和配置见项目首页 README。控制中心使用 PySide6，启动入口是 `main.py`。运行 `python -m model.runtime.qt_preview` 可预览界面。
 
-## SDK v0.2.5（2026-12-09）
+## SDK v0.2.4（2026-12-09）
 
 - 完整工件整云内分区通过 `DataProcessingProcess` 选择。设置 `find_boundary_type = 3` 启用，默认配置沿用各项目。
 

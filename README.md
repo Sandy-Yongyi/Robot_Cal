@@ -1,6 +1,6 @@
 # Robot_Cal 点云采数与柜型匹配
 
-## SDK v0.2.5（2026-12-09）
+## SDK v0.2.4（2026-12-09）
 
 - 完整工件整云内分区通过 `DataProcessingProcess` 选择。设置 `find_boundary_type = 3` 启用，默认配置沿用各项目。
 
