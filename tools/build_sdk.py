@@ -14,6 +14,7 @@ PRIVATE_SOURCES = (
     "lidar/LidarAcquisitionProcess.py", "lidar/LidarAcquisitionStrategies.py", "lidar/LidarCommon.py", "lidar/LidarDirectionState.py",
     "plc/PlcCommon.py", "plc/PlcFrame.py",
     "dataprocess/DataFilter.py", "dataprocess/DataSplitting.py", "dataprocess/complete_workpiece/DataFindBlocks.py",
+    "dataprocess/complete_workpiece/DataPartitionWholeCloud.py",
     "dataprocess/complete_workpiece/CabinetTypeRecognizer.py",
     "dataprocess/complete_workpiece/DataPartitionAuto.py", "dataprocess/complete_workpiece/DataPartitionStatic.py",
     "dataprocess/frame_by_frame/BeamDetector.py", "dataprocess/frame_by_frame/BuildSideFrame.py",
@@ -82,7 +83,7 @@ def developer_environment():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inventory", action="store_true", help="Only validate and list the 22 private source files")
+    parser.add_argument("--inventory", action="store_true", help="Only validate and list the private source files")
     parser.add_argument("--developer-env", action="store_true", help="Activate the existing Visual Studio x64 environment for this build only")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "output/sdk-full")
     args = parser.parse_args(argv)

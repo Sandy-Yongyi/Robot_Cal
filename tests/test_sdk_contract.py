@@ -33,7 +33,7 @@ class SdkContractTests(unittest.TestCase):
         code = """
 import sys, multiprocessing
 import acquisition_sdk as sdk
-assert (sdk.__version__, sdk.SDK_API_VERSION) == ('0.2.3', 1)
+assert (sdk.__version__, sdk.SDK_API_VERSION) == ('0.2.5', 1)
 from acquisition_sdk import BlockData, AxisFrameData, PlcFrame, Int16
 assert 'model.utils.LoggerUtil' not in sys.modules
 assert 'open3d' not in sys.modules
@@ -64,13 +64,13 @@ assert not multiprocessing.active_children()
     def test_private_inventory_includes_cabinet_recognizer(self):
         from tools.build_sdk import get_private_sources
         sources = get_private_sources()
-        self.assertEqual(23, len(sources))
+        self.assertEqual(24, len(sources))
         counts = {name: 0 for name in ('lidar', 'plc', 'dataprocess', 'formats', 'pointcloud')}
         for source in sources:
             counts[source.relative_to(ROOT / 'acquisition_sdk/_internal').parts[0]] += 1
             self.assertNotEqual('MovingFrameData.py', source.name)
             self.assertNotIn('GunDistributor', source.name)
-        self.assertEqual(dict(lidar=4, plc=2, dataprocess=8, formats=4, pointcloud=5), counts)
+        self.assertEqual(dict(lidar=4, plc=2, dataprocess=9, formats=4, pointcloud=5), counts)
 
     def test_no_original_private_source_directories_are_required(self):
         for name in ('lidar', 'plc', 'dataprocess', 'formats', 'pointcloud'):

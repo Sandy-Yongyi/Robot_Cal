@@ -27,7 +27,7 @@ class ModuleLayoutTests(unittest.TestCase):
     def test_build_manifest_only_compiles_confirmed_sdk_sources(self):
         from tools.build_sdk import get_private_sources
         sources = get_private_sources()
-        self.assertEqual(23, len(sources))
+        self.assertEqual(24, len(sources))
         for source in sources:
             self.assertTrue(source.is_file(), source)
             self.assertTrue(source.is_relative_to(ROOT / 'acquisition_sdk' / '_internal'))

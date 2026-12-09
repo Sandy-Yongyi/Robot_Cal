@@ -2,6 +2,10 @@
 
 源代码运行方式和配置见项目首页 README。控制中心使用 PySide6，启动入口是 `main.py`。运行 `python -m model.runtime.qt_preview` 可预览界面。
 
+## SDK v0.2.5（2026-12-09）
+
+- 完整工件整云内分区通过 `DataProcessingProcess` 选择。设置 `find_boundary_type = 3` 启用，默认配置沿用各项目。
+
 ## 进程和数据流
 
 - `PlcCommunicationProcess` 读取 PLC 的链条位置、速度和连接状态。雷达用带连接代次的脉冲快照判断扫描位置。PLC 主动推送反馈，载荷为 302 字节，包含 48 轴数据。

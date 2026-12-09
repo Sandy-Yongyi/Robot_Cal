@@ -6,6 +6,7 @@
     "CabinetTypeRecognizer",
     "DataFilter",
     "DataFindBlocks",
+    "DataPartitionWholeCloud",
     "DataSplitting",
     "DistribeGunData",
     "FrameQueueManager",
@@ -53,6 +54,10 @@
     "DataFindBlocks": [
       "__init__",
       "start_process"
+    ],
+    "DataPartitionWholeCloud": [
+      "__init__",
+      "process"
     ],
     "BeamDetector": [
       "__init__",

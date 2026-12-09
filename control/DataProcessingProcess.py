@@ -4,7 +4,7 @@ import queue
 import numpy as np
 import multiprocessing
 from dataclasses import asdict
-from acquisition_sdk import BlockData, CabinetTypeRecognizer, DataFindBlocks
+from acquisition_sdk import BlockData, CabinetTypeRecognizer, DataFindBlocks, DataPartitionWholeCloud
 from model.utils.TomlLoader import TomlLoader
 from model.utils.LidarDirectionUtil import SIDE_DIRECTIONS
 from model.utils.WorkpieceOriginUtil import get_origin_side, transform_points_for_origin
@@ -40,7 +40,10 @@ class DataProcessingProcess(multiprocessing.Process):
         if hasattr(self, 'stderr'):
             sys.stderr = self.stderr
         # 初始化数据处理控制器
-        self.data_processor = DataFindBlocks(self.process_config)
+        if self.process_config["find_boundary_type"] == 3:
+            self._partition_points = DataPartitionWholeCloud(self.process_config).process
+        else:
+            self._partition_points = DataFindBlocks(self.process_config).start_process
 
         while not self.shutdown_flag:
             self._heartbeat.touch()
@@ -110,7 +113,7 @@ class DataProcessingProcess(multiprocessing.Process):
             process_points = transform_points_for_origin(process_points, self.read_data_config)
 
         self._heartbeat.touch(force=True)
-        processed = self.data_processor.start_process(process_points, lidar_status, data_dir=1)
+        processed = self._partition_points(process_points, lidar_status, data_dir=1)
         self._heartbeat.touch(force=True)
         print(f"data_dir: {data_dir}, processed:{processed}")
         if isinstance(processed, BlockData):
