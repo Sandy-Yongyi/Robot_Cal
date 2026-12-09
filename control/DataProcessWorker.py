@@ -446,7 +446,7 @@ class DataProcessWorker(multiprocessing.Process):
             logger.warning(f"No complete workpiece debug dataset found in: {self.data_paths}")
             return
 
-        for dataset in datasets:
+        for index, dataset in enumerate(datasets, start=1):
             self._heartbeat_touch()
             points_by_source = self._load_dataset_points(dataset)
             raw_data, _ = self._build_complete_raw_data(
@@ -479,7 +479,8 @@ class DataProcessWorker(multiprocessing.Process):
                     if visualization_points.size == 0:
                         continue
                     self._push_visualization_data(visualization_points)
-                    # time.sleep(30)
+            if index < len(datasets):
+                self._heartbeat_sleep(30)
         self._heartbeat_sleep(10000000)  # 正式进程持续刷新心跳，兼容旧调试调用
 
     def _build_complete_raw_data(self, points_by_source):

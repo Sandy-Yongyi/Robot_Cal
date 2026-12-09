@@ -67,6 +67,7 @@ def main():
     assert len(list((output / 'acquisition_sdk').rglob('*.pyd'))) == len(sources)
     smoke = 'import acquisition_sdk; from acquisition_sdk import ' + ', '.join([
         'LidarAcquisitionProcess', 'CabinetTypeRecognizer', 'FrameQueueManager', 'DataFindBlocks', 'BlockData', 'PlcManager',
+        'CabinetPointCloudRecognizer', 'load_txt_cloud',
     ])
     subprocess.run([sys.executable, '-c', smoke], cwd=output, env={**os.environ, 'PYTHONPATH': str(output)}, check=True)
     (output / 'build_manifest.json').write_text(json.dumps({

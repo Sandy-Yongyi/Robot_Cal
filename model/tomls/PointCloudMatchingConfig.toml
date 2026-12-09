@@ -1,0 +1,14 @@
+# 点云配准参数。通过 ProcessConfig.toml 的 cabinet_matching_method 启用。
+voxel_mm = 10                       # 最细一级降采样的体素边长，单位 mm，须大于 0。调大保留点更少、通常更快，但容易丢小结构；调小保留细节更多，计算量更大。
+verification_distance_mm = 18      # 最终验收时两点可算作对应点的最大距离，单位 mm，须大于 0，也是 ICP 各层对应距离的基准。调大容忍间距更大，也更容易纳入错配；调小更严格。
+min_bidirectional_overlap = 0.72    # 当前→基准、基准→当前的对应点比例都须达到此值，范围 (0, 1]，0.72 即 72%。调大更严格，缺扫时更容易拒识；调小更容忍缺扫，也更容易接受局部相似的工件。
+max_rmse_mm = 9                     # 两个方向已对应点的均方根距离（RMSE）都须不超过此值，单位 mm，须大于 0 且不超过 verification_distance_mm。调小要求对齐更紧；调大容忍更多残差。
+
+# 每份基准添加一组 [[references]]，identifier 填写实际柜号，柜号不能重复。
+[[references]]
+identifier = 1
+path = 'D:\draw_points\robot_auto\combined_20261204_101626.txt'
+
+[[references]]
+identifier = 2
+path = 'D:\draw_points\shipen\combined_20261202_163937.txt'

@@ -16,6 +16,7 @@ PRIVATE_SOURCES = (
     "dataprocess/DataFilter.py", "dataprocess/DataSplitting.py", "dataprocess/complete_workpiece/DataFindBlocks.py",
     "dataprocess/complete_workpiece/DataPartitionWholeCloud.py",
     "dataprocess/complete_workpiece/CabinetTypeRecognizer.py",
+    "dataprocess/complete_workpiece/CabinetPointCloudRecognizer.py",
     "dataprocess/complete_workpiece/DataPartitionAuto.py", "dataprocess/complete_workpiece/DataPartitionStatic.py",
     "dataprocess/frame_by_frame/BeamDetector.py", "dataprocess/frame_by_frame/BuildSideFrame.py",
     "formats/FrameQueueManager.py", "formats/frame_by_frame/AxisFrameDataFormat.py",

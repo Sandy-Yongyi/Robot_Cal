@@ -52,6 +52,7 @@ class RuntimeStateCollector:
             if "points" in data:
                 snapshot["points_updated"] = True
                 snapshot["points"] = data["points"]
+                snapshot["reference_scene"] = data.get("reference_scene")
                 preview_processed = data.get("preview_processed", False)
                 if data.get("match_result") is not None:
                     snapshot["match_result"] = data["match_result"]

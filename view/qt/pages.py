@@ -22,6 +22,7 @@ class RealtimeControlPage(QWidget):
         self.controller = controller
         self._last_scene_points = object()
         self._last_scene_boxes = object()
+        self._last_reference_identifier = None
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(theme.ui_px(10))
@@ -95,6 +96,16 @@ class RealtimeControlPage(QWidget):
             device_panel.content_layout.addWidget(widget)
         side.addWidget(device_panel)
         side.addStretch(1)
+        self.reference_panel = Panel()
+        self.reference_title = QLabel("匹配基准")
+        self.reference_status = QLabel("基准点云文件不可用")
+        self.reference_cloud_view = QtPointCloudView()
+        self.reference_cloud_view.setFixedHeight(theme.ui_px(140))
+        self.reference_panel.content_layout.addWidget(self.reference_title)
+        self.reference_panel.content_layout.addWidget(self.reference_cloud_view)
+        self.reference_panel.content_layout.addWidget(self.reference_status)
+        self.reference_panel.hide()
+        side.addWidget(self.reference_panel)
         root.addLayout(side)
 
     def _start(self) -> None:
@@ -139,11 +150,31 @@ class RealtimeControlPage(QWidget):
         if state.boxes is not self._last_scene_boxes:
             self.point_cloud_view.set_boxes(state.boxes)
             self._last_scene_boxes = state.boxes
+        self._show_reference_scene(state.reference_scene)
         devices = {device.name: device for device in state.devices}
         for name, badge in (("PLC", self.plc_badge), ("激光", self.lidar_badge), ("伺服", self.servo_badge)):
             device = devices.get(name)
             detail = device.detail if device else "未连接"
             badge.set_status(f"{name} · {detail}" if detail else name, bool(device and device.online))
+
+    def _show_reference_scene(self, scene) -> None:
+        identifier = scene["identifier"] if scene is not None else None
+        if identifier == self._last_reference_identifier:
+            return
+        self._last_reference_identifier = identifier
+        if scene is None:
+            self.reference_cloud_view.clear()
+            self.reference_panel.hide()
+            return
+        points = scene["points"]
+        self.reference_title.setText(f"匹配基准 · 序号 {identifier}")
+        self.reference_panel.show()
+        self.reference_cloud_view.setVisible(points is not None)
+        self.reference_status.setVisible(points is None)
+        self.reference_cloud_view.set_points(points)
+        self.reference_cloud_view.set_boxes(scene["boxes"])
+        if points is not None:
+            self.reference_cloud_view.reset_camera()
 
 
 class DeviceConfigurationPage(QWidget):

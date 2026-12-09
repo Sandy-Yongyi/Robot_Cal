@@ -1,3 +1,5 @@
+cabinet_matching_method = "point_cloud"  # bounds=区间匹配，point_cloud=点云配准
+
 ### 1. 点云间隔参数 ###
 y_threshold = 10                   # 按y间隔排序阈值,间隔10mm为一小块进行排序
 z_threshold = 10                   # 按z间隔排序阈值,单位mm
@@ -16,7 +18,7 @@ max_jig_count = 5                  # 单个工件最多保留的挂具数量
 x_range = 300                      # 判断为柜体的x轴范围,需大于才是柜体,否则为平板
 y_range = 300                      # 判断为柜体的y轴范围
 z_range = 300                      # 判断为柜体的z轴范围
-find_boundary_type = 2             # 1=固定六分区，2=自动分区，3=整云几何分区
+find_boundary_type = 3             # 1=固定六分区，2=自动分区，3=整云几何分区
 whole_cloud_voxel_size = 10        # 整云体素尺寸，单位 mm
 inside_x_use_middle = 0            # 1=使用整体X中心点，0=使用整体X最小值加偏移量
 inside_x_min_offset = 150          # 偏移模式的X偏移量，单位mm；判断阈值=x_min+该值

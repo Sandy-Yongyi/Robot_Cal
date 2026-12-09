@@ -45,6 +45,7 @@ class UiState:
     task: TaskState = TaskState()
     alarms: tuple[str, ...] = ()
     logs: tuple[LogEvent, ...] = ()
+    reference_scene: dict[str, Any] | None = None
 
     @classmethod
     def empty(cls, strategy_name: str) -> "UiState":

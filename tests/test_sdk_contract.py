@@ -64,13 +64,13 @@ assert not multiprocessing.active_children()
     def test_private_inventory_includes_cabinet_recognizer(self):
         from tools.build_sdk import get_private_sources
         sources = get_private_sources()
-        self.assertEqual(24, len(sources))
+        self.assertEqual(25, len(sources))
         counts = {name: 0 for name in ('lidar', 'plc', 'dataprocess', 'formats', 'pointcloud')}
         for source in sources:
             counts[source.relative_to(ROOT / 'acquisition_sdk/_internal').parts[0]] += 1
             self.assertNotEqual('MovingFrameData.py', source.name)
             self.assertNotIn('GunDistributor', source.name)
-        self.assertEqual(dict(lidar=4, plc=2, dataprocess=9, formats=4, pointcloud=5), counts)
+        self.assertEqual(dict(lidar=4, plc=2, dataprocess=10, formats=4, pointcloud=5), counts)
 
     def test_no_original_private_source_directories_are_required(self):
         for name in ('lidar', 'plc', 'dataprocess', 'formats', 'pointcloud'):

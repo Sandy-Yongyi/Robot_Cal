@@ -15,6 +15,29 @@ class SceneUpdateTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_reference_preview_is_separate_and_clears_on_unmatched_scan(self):
+        from control.ControlCenter import ControlCenter
+        from model.telemetry.RuntimeStateCollector import RuntimeStateCollector
+        from view.qt.pages import RealtimeControlPage
+
+        frames = queue.Queue()
+        collector = RuntimeStateCollector(queue.Queue(), None, preview_voxel_mm=0)
+        collector.set_visualization_queue(frames)
+        center = ControlCenter(SimpleNamespace(poll=collector.poll), "complete_workpiece")
+        page = RealtimeControlPage(center)
+        captured = np.ones((10, 3))
+        reference = np.full((6, 3), 2)
+        frames.put({"points": captured, "reference_scene": {"identifier": 2, "points": reference, "boxes": None}})
+        center.poll_once()
+        page.apply_state(center.build_ui_state())
+        np.testing.assert_array_equal(page.point_cloud_view.points, captured)
+        np.testing.assert_array_equal(page.reference_cloud_view.points, reference)
+        frames.put({"points": captured, "reference_scene": None})
+        center.poll_once()
+        page.apply_state(center.build_ui_state())
+        self.assertEqual(len(page.reference_cloud_view.points), 0)
+        np.testing.assert_array_equal(page.point_cloud_view.points, captured)
+
     def test_repeated_status_snapshots_do_not_upload_same_cloud_again(self):
         from model.telemetry.UiState import UiState
         from view.qt.pages import RealtimeControlPage

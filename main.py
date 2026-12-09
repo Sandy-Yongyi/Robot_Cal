@@ -6,9 +6,9 @@ from model.runtime.app_bootstrap import prepare_environment
 
 
 # 开发调试只需修改这里，然后直接运行 main.py；交付时保持 CONTROL_TYPE = 2。
-CONTROL_TYPE = 2  # 1=TXT匹配并联调PLC，2=实时采数与型号匹配，3=只导入TXT画图
-DATA_PATH = r"D:\draw_points\ZJYMS"  # TXT文件或目录；仅方式1/3使用
-DATA_NAME = "combined_20260620_110503.txt"  # 目录内的数据集名称，例如 "sample.txt"；None为自动查找
+CONTROL_TYPE = 1  # 1=TXT匹配并联调PLC，2=实时采数与型号匹配，3=只导入TXT画图
+DATA_PATH = r"D:\draw_points\robot_auto"  # TXT文件或目录；仅方式1/3使用
+DATA_NAME = None  # 目录内的数据集名称，例如 "sample.txt"；None为自动查找
 
 
 def qt_main():

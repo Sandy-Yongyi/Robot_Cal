@@ -19,7 +19,7 @@ def check_configurations(root: Path) -> tuple[CheckResult, ...]:
     results = []
     for name in (
         "ModeConfig.toml", "ReadDataConfig.toml", "SystemConfig.toml", "PlcConfig.toml",
-        "SprayConfig.toml", "ProcessConfig.toml", "LidarConfig.toml", "CabinetTypeConfig.toml",
+        "SprayConfig.toml", "ProcessConfig.toml", "LidarConfig.toml", "CabinetTypeConfig.toml", "PointCloudMatchingConfig.toml",
         "MachineConfig1.toml", "MachineConfig2.toml", "MachineConfig3.toml",
     ):
         try:

@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 CONFIG_NAMES = (
     "ModeConfig.toml", "ReadDataConfig.toml", "SystemConfig.toml", "PlcConfig.toml",
-    "SprayConfig.toml", "ProcessConfig.toml", "LidarConfig.toml", "CabinetTypeConfig.toml",
+    "SprayConfig.toml", "ProcessConfig.toml", "LidarConfig.toml", "CabinetTypeConfig.toml", "PointCloudMatchingConfig.toml",
     "MachineConfig1.toml", "MachineConfig2.toml", "MachineConfig3.toml",
 )
 

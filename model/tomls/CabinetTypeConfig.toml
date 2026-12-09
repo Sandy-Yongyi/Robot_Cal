@@ -8,6 +8,9 @@ tolerance_x_mm = 300
 tolerance_y_mm = 200
 tolerance_z_mm = 120
 
+[reference_preview]
+directory = 'D:\draw_points\shipen'  # 相对路径以 TOML 所在目录为基准。
+
 [[cabinet_types]]
 type = 1
 enabled = true

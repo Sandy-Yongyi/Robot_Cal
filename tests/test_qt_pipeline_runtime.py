@@ -14,7 +14,7 @@ class PipelineRuntimeTests(unittest.TestCase):
             config_dir = Path(directory)
             (config_dir / "ModeConfig.toml").write_text('strategy_name = 2\nspray_mode = 0\n', encoding="utf-8")
             shutil.copy(Path(runtime.toml_path) / "ReadDataConfig.toml", config_dir)
-            shutil.copy(Path(runtime.toml_path) / "ProcessConfig.toml", config_dir)
+            (config_dir / "ProcessConfig.toml").write_text('send_data_type = 2\ncabinet_matching_method = "bounds"\n', encoding="utf-8")
             (config_dir / "CabinetTypeConfig.toml").write_text("broken = [", encoding="utf-8")
             runtime.toml_path = str(config_dir)
             runtime.mode_config_path = str(config_dir / "ModeConfig.toml")

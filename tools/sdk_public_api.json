@@ -3,6 +3,7 @@
     "AxisFrameData",
     "BeamDetector",
     "BlockData",
+    "CabinetPointCloudRecognizer",
     "CabinetTypeRecognizer",
     "DataFilter",
     "DataFindBlocks",
@@ -21,10 +22,14 @@
     "Repeat",
     "SingleMachineData",
     "build_side_frame",
+    "load_txt_cloud",
     "resolve_txt_files",
     "stop_pipeline"
   ],
   "methods": {
+    "CabinetPointCloudRecognizer": [
+      "recognize"
+    ],
     "CabinetTypeRecognizer": [
       "recognize"
     ],

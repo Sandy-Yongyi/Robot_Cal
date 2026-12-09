@@ -226,8 +226,11 @@ class TxtReplaySequenceTests(unittest.TestCase):
         self.write("combined_10.txt", 10)
         self.write("combined_2.txt", 2)
         worker = self.worker(strategy="complete_workpiece")
-        with patch.object(worker, "_heartbeat_sleep"):
+        worker.draw_type = 2
+        queued_counts = []
+        with patch.object(worker, "_heartbeat_sleep", side_effect=lambda seconds: queued_counts.append((seconds, worker.machine_data_queue.qsize()))):
             worker._process_complete_workpieces()
+        self.assertEqual([(30, 1)], [entry for entry in queued_counts if entry[0] == 30])
         packets = [worker.machine_data_queue.get_nowait() for _ in range(2)]
         self.assertEqual([2, 10], [packet["all_data"][0, 0] for packet in packets])
         self.assertTrue(worker.machine_data_queue.empty())

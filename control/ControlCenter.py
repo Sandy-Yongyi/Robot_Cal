@@ -114,7 +114,7 @@ class ControlCenter:
         status = "停止失败" if live_workers else ("启动失败" if self._startup_failed else ("停止完成" if not errors else "停止完成（有告警）"))
         self._state = self._replace_state(stopping=live_workers, chain_status=status, alarms=tuple(dict.fromkeys(self._state.alarms + self._local_alarms)))
         if not live_workers:
-            self._state = self._replace_state(points=None, boxes=None, task=TaskState())
+            self._state = self._replace_state(points=None, boxes=None, reference_scene=None, task=TaskState())
         for error in errors:
             self._state = self._state.with_log(LogEvent(level="ERROR", message=str(error), source="shutdown"))
 
@@ -130,7 +130,7 @@ class ControlCenter:
             return
         data = self._runtime.poll() or {}
         allowed = {"chain_position", "chain_status", "chain_speed", "chain_speed_mm_s", "pc_auto_mode",
-                   "points", "boxes", "devices", "task", "alarms"}
+                   "points", "boxes", "reference_scene", "devices", "task", "alarms"}
         changes = {key: value for key, value in data.items() if key in allowed}
         if "updated" in data:
             if not data["updated"]:

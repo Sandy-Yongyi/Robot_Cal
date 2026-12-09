@@ -263,6 +263,12 @@ class PipelineRuntime:
         else:
             identifier = result["identifier"]
             detail = f"匹配序号 {identifier}" if identifier is not None else "未匹配到唯一型号"
+            pose = result.get("pose")
+            if pose is not None:
+                translation = "  ".join(f"Δ{axis.upper()} {pose[f'd{axis}_mm']:+.2f}" for axis in "xyz")
+                rotation = "  ".join(f"R{axis} {pose[f'r{axis}_deg']:+.2f}" for axis in "xyz")
+                suffix = "（欧拉角奇异）" if pose["euler_singular"] else ""
+                detail = f"{detail}\n{translation} mm\n{rotation} °{suffix}"
             snapshot["task"] = TaskState(name=f"第 {result['sequence']} 件工件", stage=detail, progress=100)
         if plc_online:
             snapshot["chain_position"] = int(plc_feedback.get("pulse", 0))
