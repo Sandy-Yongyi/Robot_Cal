@@ -30,20 +30,21 @@ def main():
     build.mkdir()
     sdk = ROOT / 'acquisition_sdk'
     sources = sorted(path for path in sdk.rglob('*.py') if path.relative_to(sdk).as_posix() not in OPEN_MODULES)
+    # Relative paths keep Cython and MSVC from nesting absolute paths in the object directory.
+    source_paths = [path.relative_to(ROOT).as_posix() for path in sources]
     setup = build / 'setup.py'
     setup.write_text(
         'from setuptools import setup, Extension\n'
         'from Cython.Build import cythonize\n'
-        f'sources = {str([str(path) for path in sources])}\n'
-        f'root = {str(str(ROOT))!r}\n'
+        f'sources = {source_paths!r}\n'
         'from pathlib import Path\n'
-        'extensions = [Extension(".".join(Path(p).relative_to(root).with_suffix("").parts), [p]) for p in sources]\n'
+        'extensions = [Extension(".".join(Path(p).with_suffix("").parts), [p]) for p in sources]\n'
         'setup(ext_modules=cythonize(extensions, compiler_directives={"language_level": 3, "annotation_typing": False}, '
-        'build_dir=str(Path(__file__).parent / "cython")))\n', encoding='utf-8',
+        f'build_dir={str((build / "cython").relative_to(ROOT))!r}))\n', encoding='utf-8',
     )
     environment = developer_environment()
     environment['DISTUTILS_USE_SDK'] = '1'
-    command = [sys.executable, str(setup), 'build_ext', '--build-lib', str(output), '--build-temp', str(build / 'temp')]
+    command = [sys.executable, str(setup), 'build_ext', '--build-lib', str(output), '--build-temp', str((build / 'temp').relative_to(ROOT))]
     with (build / 'build.log').open('wb') as stream:
         subprocess.run(command, cwd=ROOT, env=environment, stdout=stream, stderr=subprocess.STDOUT, check=True)
     for folder in ('control', 'model', 'view', 'lib'):

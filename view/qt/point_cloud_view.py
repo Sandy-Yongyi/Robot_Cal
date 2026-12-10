@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtGui import QColor
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
+from view.qt import theme
 from view.qt.box_geometry import box_geometry
 from view.qt.gl_buffers import PointBuffers
 
@@ -192,7 +194,8 @@ class QtPointCloudView(QOpenGLWidget):
     def initializeGL(self) -> None:  # pragma: no cover - requires a desktop GL context
         from OpenGL import GL
 
-        GL.glClearColor(0.027, 0.071, 0.125, 1.0)
+        background = QColor(theme.BACKGROUND)
+        GL.glClearColor(background.redF(), background.greenF(), background.blueF(), 1.0)
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glPointSize(2.0)
         self._point_buffers = PointBuffers(GL)
@@ -246,7 +249,8 @@ class QtPointCloudView(QOpenGLWidget):
         GL.glEnableClientState(GL.GL_VERTEX_ARRAY)
         try:
             grid = self.grid_vertices()
-            GL.glColor3f(0.07, 0.17, 0.25)
+            grid_color = QColor(theme.LINE)
+            GL.glColor3f(grid_color.redF(), grid_color.greenF(), grid_color.blueF())
             GL.glVertexPointer(3, GL.GL_FLOAT, 0, grid)
             GL.glDrawArrays(GL.GL_LINES, 0, len(grid))
             if self.layer_visible["points"] and len(self.points) and self.colors is not None:
@@ -274,7 +278,7 @@ class QtPointCloudView(QOpenGLWidget):
 
     def _paint_coordinate_axes(self) -> None:  # pragma: no cover - desktop drawing
         from PySide6.QtCore import QPointF
-        from PySide6.QtGui import QColor, QPainter, QPen
+        from PySide6.QtGui import QPainter, QPen
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -296,7 +300,7 @@ class QtPointCloudView(QOpenGLWidget):
             painter.drawLine(origin, end)
             painter.drawText(end + QPointF(4, -3), label)
         if not len(self.points):
-            painter.setPen(QColor("#7f9fbe"))
+            painter.setPen(QColor(theme.MUTED))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "等待点云数据")
         painter.end()
 
